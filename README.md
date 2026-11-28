@@ -36,6 +36,12 @@ files, corridor, surfaces, detail budget). Its game verbs - `course`, `courses`,
 `enfusion-world` - keep working: they run the game's tool with the same
 arguments when it is installed, and say where to get it when it is not.
 
+## In 3DHeat
+
+Install it from the Games page of 3DHeat: 3DHeat installs it and runs it for you. The manifest
+[`plugin.json`](plugin.json) in this repository, also beside the program in every release, tells 3DHeat
+what the tool does, which games it is for and how to call it.
+
 ## What it is useful for
 
 - **Drawing heat on the real track.** Record laps in Forza, BeamNG.drive or
