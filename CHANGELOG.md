@@ -3,6 +3,16 @@
 Releases are tagged `v<VERSION>`. Each entry names what changed; the **Docs**
 section below says which documentation page explains each feature.
 
+## 1.5.0
+
+- Unreal 4 cooked packages (`unreal4.py`): the `.uasset` summary (4.26, and Unreal 5's legacy headers),
+  name, import and export maps, data from the `.uexp`, tagged properties of every kind; packages by
+  `/Game/...` name out of paks. Unversioned properties are refused with a clear message.
+- Unreal 4 meshes (`unreal4mesh.py`): static meshes level by level (sections, positions, UVs, indices,
+  bounds, material slots), skeletal meshes and unreadable static ones by their buffers' shape.
+- Unreal 4 levels (`unreal4level.py`): placed, instanced and foliage meshes with world matrices, archetype
+  properties from templates, streamed sub-levels with their transforms.
+
 ## 1.4.0
 
 - `plugin.json`: the manifest 3DHeat's Games page reads to know what this tool does, which games it is

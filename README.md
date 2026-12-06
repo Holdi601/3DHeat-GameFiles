@@ -284,6 +284,7 @@ crash*. One page per format:
 |---|---|---|
 | Unreal | `.pak` lists and extracts (versions 8-12, Zlib and Oodle, encrypted with your key) | [Unreal .pak](https://holdi601.github.io/3DHeat-GameFiles/reader-unreal-pak.html) |
 | Unreal 5 | IoStore containers, packages, static meshes, textures | [Unreal 5 IoStore](https://holdi601.github.io/3DHeat-GameFiles/reader-unreal-iostore.html) |
+| Unreal 4 | packages, tagged properties, static and skeletal meshes, level placements | [Unreal 4 packages](https://holdi601.github.io/3DHeat-GameFiles/reader-unreal4.html) |
 | Unity | objects and meshes, Unity 2020 to 6000 | [Unity](https://holdi601.github.io/3DHeat-GameFiles/reader-unity.html) |
 | Source 2 | `.vpk` lists and extracts, checksum-checked | [Source 2 VPK](https://holdi601.github.io/3DHeat-GameFiles/reader-source2-vpk.html) |
 | ForzaTech | a lap in, the course around it out | [Forza Horizon courses](https://holdi601.github.io/3DHeat-Ext-Forza/course-forza-horizon.html), [ForzaTech](https://holdi601.github.io/3DHeat-Ext-Forza/reader-forzatech.html) |
