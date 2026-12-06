@@ -104,3 +104,14 @@ class TestRotations:
     def test_unreal_rotator_turns_its_axes(self):
         assert np.allclose(rotator_matrix(0.0, 90.0, 0.0)[0], [0, 1, 0], atol=1e-12)
         assert np.allclose(rotator_matrix(90.0, 0.0, 0.0)[0], [0, 0, 1], atol=1e-12)
+
+
+def test_game_content_root_is_never_an_engine_plugins():
+    from heat3d_gamefiles.zen import content_root
+
+    files = ["../../../engine/plugins/houdini/houdiniengine/content/a.uasset"] + [
+        f"../../../acr/content/levels/l{i}.umap" for i in range(3)
+    ] + ["../../../engine/content/b.uasset"] * 1
+    assert content_root(files) == "../../../acr/content/"
+    assert content_root(["../../../engine/plugins/x/content/a.uasset"]) == "../../../engine/plugins/x/content/"
+    assert content_root(["no/folder.bin"]) == ""

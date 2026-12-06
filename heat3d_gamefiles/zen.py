@@ -228,6 +228,21 @@ class Scripts:
         return parts[0] + ("." + ".".join(parts[1:]) if len(parts) > 1 else "")
 
 
+def content_root(files) -> str:
+    """The project's Content folder among a store's paths (`../../../<project>/content/`), or ''."""
+    counts: dict[str, int] = {}
+    for path in files:
+        if "/content/" not in path:
+            continue
+        root = path.split("/content/")[0] + "/content/"
+        counts[root] = counts.get(root, 0) + 1
+    if not counts:
+        return ""
+    own = {r: n for r, n in counts.items() if "/engine/" not in r and "/plugins/" not in r}
+    pool = own or counts
+    return max(pool, key=lambda r: (pool[r], r))
+
+
 class Packages:
     """Packages of a store, read once each, and references followed across them."""
 
@@ -235,10 +250,9 @@ class Packages:
         self.store = store
         self.scripts = Scripts(store)
         self._cache: dict[str, Package | None] = {}
-        # `/Game/...` names map onto the project's Content folder.
-        self.content = mount or next(
-            (p.split("/content/")[0] + "/content/" for p in store.files if "/content/" in p), ""
-        )
+        # `/Game/...` names map onto the project's Content folder: the Content folder holding the most files,
+        # never an engine or plugin one (a store lists `engine/plugins/<plugin>/content/` too, in any order).
+        self.content = mount or content_root(store.files)
 
     def open(self, path: str) -> Package | None:
         key = path.lower()
