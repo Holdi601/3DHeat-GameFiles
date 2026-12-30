@@ -1,9 +1,0 @@
-numpy>=2.0
-lz4>=4.3
-Pillow>=10.0
-
-[aes]
-cryptography>=42.0
-
-[test]
-pytest>=8.0

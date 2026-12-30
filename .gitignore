@@ -107,3 +107,4 @@ dist-standalone/
 !*/app/assets/*.png
 !docs/assets/tool-64.png
 !docs/assets/favicon.ico
+*.egg-info/
