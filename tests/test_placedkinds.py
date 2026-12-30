@@ -93,6 +93,29 @@ def test_an_image_is_written_once_and_repeats(level):
     assert all("lodDistances" not in n["extras"] for n in doc["nodes"][1:])
 
 
+def test_an_image_the_level_has_is_not_written_again(tmp_path):
+    path = tmp_path / "level.glb"
+    p, f, uv = _grid(1)
+    write_glb(path, p, parts=[Part("structure:wall", f, texture=BRICK)], uvs=uv / uv.max())
+    add_placed_kinds(path, [Kind("a", [_model(4)], np.eye(4)[None])])
+    doc, _ = L.read_glb(path)
+    assert len(doc["images"]) == 1 and [t["source"] for t in doc["textures"]] == [0, 0]
+    assert [doc["samplers"][t["sampler"]]["wrapS"] for t in doc["textures"]] == [33071, 10497]
+
+
+def test_a_tint_a_corner_multiplies_the_image(level):
+    p, f, uv = _grid(2)
+    tints = np.linspace(0, 1, len(p) * 3).reshape(-1, 3)
+    add_placed_kinds(level, [Kind("a", [[Surface(p, f, uvs=uv, texture=BRICK, tints=tints), Surface(p, f, uvs=uv, texture=BRICK)]], np.eye(4)[None])])
+    doc, b = L.read_glb(level)
+    tinted, plain = doc["meshes"][-1]["primitives"]
+    assert doc["materials"][tinted["material"]]["extras"] == {"tintByVertexColor": True}
+    assert "extras" not in doc["materials"][plain["material"]] and "COLOR_0" not in plain["attributes"]
+    got = L._raw(doc, b, tinted["attributes"]["COLOR_0"])[:, :3]
+    assert np.abs(got / 255.0 - tints).max() < 0.003
+    assert len(doc["images"]) == 1
+
+
 def test_a_big_copy_keeps_its_shape_further_out(level):
     places = np.stack([_matrix((0, 0, 0)), _matrix((9, 0, 0), scale=1.1), _matrix((50, 0, 0), scale=4.0)])
     st = add_placed_kinds(level, [Kind("rock", [_model(8), _model(1)], places, [100.0])])
@@ -109,6 +132,13 @@ def test_distances_rise_and_an_empty_shape_ends_the_list(level):
     doc, _ = L.read_glb(level)
     x = doc["nodes"][-1]["extras"]
     assert len(x["lods"]) == 2 and x["lodDistances"] == [80.0, 80.8]
+
+
+def test_a_kinds_own_extras_go_to_its_nodes(level):
+    add_placed_kinds(level, [Kind("a", [_model(4)], np.eye(4)[None], extras={"destructible": True, "kind": "not this"})])
+    doc, _ = L.read_glb(level)
+    x = doc["nodes"][-1]["extras"]
+    assert x["destructible"] is True and x["kind"] == "a" and x["count"] == 1
 
 
 def test_too_big_a_file_is_not_written(level):

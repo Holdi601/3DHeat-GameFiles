@@ -14,6 +14,7 @@ distance a shape is drawn to; ``distance_of_pixels`` and ``distance_of_screen_si
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import dataclass, field
@@ -49,6 +50,8 @@ class Surface:
     #: With four channels: cut out below this alpha, drawn from both sides.
     alpha_cutoff: float | None = None
     glass: bool = False
+    #: With a texture: what each corner multiplies its texel by, (n, 3) in 0..1, as the image stores its colours (sRGB).
+    tints: np.ndarray | None = None
 
 
 @dataclass
@@ -67,6 +70,8 @@ class Kind:
     family: str | None = None
     #: A building or object (True), or a plant.
     structure: bool = True
+    #: More of the node's `extras`, as the melted parts have them (``{"destructible": True}``).
+    extras: dict = field(default_factory=dict)
 
 
 def distance_of_pixels(radius: float, pixels: float) -> float:
@@ -114,6 +119,13 @@ def add_placed_kinds(path: str | Path, kinds: list[Kind], *, map_name: str = "le
     materials: dict[tuple, int] = {}
     images: dict[int, int] = {}
     sampler: list[int] = []
+    # The images the file has: one that melted parts draw too is not written again.
+    held: dict[bytes, int] = {}
+    for i, im in enumerate(doc.get("images", [])):
+        if "bufferView" in im:
+            view = doc["bufferViews"][im["bufferView"]]
+            start = view.get("byteOffset", 0)
+            held.setdefault(hashlib.sha1(binary[start : start + view["byteLength"]]).digest(), i)
 
     def image(texture: np.ndarray, masked: bool) -> int:
         if id(texture) in images:
@@ -121,16 +133,21 @@ def add_placed_kinds(path: str | Path, kinds: list[Kind], *, map_name: str = "le
         if not sampler:
             doc.setdefault("samplers", []).append({"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497})
             sampler.append(len(doc["samplers"]) - 1)
-        at, length = out.add(_png(texture) if masked else _jpeg(texture))
-        doc["bufferViews"].append({"buffer": 0, "byteOffset": at, "byteLength": length})
-        doc.setdefault("images", []).append({"bufferView": len(doc["bufferViews"]) - 1, "mimeType": "image/png" if masked else "image/jpeg"})
-        doc.setdefault("textures", []).append({"source": len(doc["images"]) - 1, "sampler": sampler[0]})
+        data = _png(texture) if masked else _jpeg(texture)
+        mark = hashlib.sha1(data).digest()
+        if mark not in held:
+            at, length = out.add(data)
+            doc["bufferViews"].append({"buffer": 0, "byteOffset": at, "byteLength": length})
+            doc.setdefault("images", []).append({"bufferView": len(doc["bufferViews"]) - 1, "mimeType": "image/png" if masked else "image/jpeg"})
+            held[mark] = len(doc["images"]) - 1
+        doc.setdefault("textures", []).append({"source": held[mark], "sampler": sampler[0]})
         images[id(texture)] = len(doc["textures"]) - 1
         return images[id(texture)]
 
     def material(s: Surface) -> int:
         masked = s.texture is not None and s.texture.shape[2] == 4 and s.alpha_cutoff is not None
-        key = (None if s.texture is None else id(s.texture), masked, s.glass)
+        tinted = s.texture is not None and s.tints is not None
+        key = (None if s.texture is None else id(s.texture), masked, s.glass, tinted)
         if key not in materials:
             pbr: dict = {"metallicFactor": 0.0, "roughnessFactor": 1.0}
             if s.texture is not None:
@@ -141,6 +158,8 @@ def add_placed_kinds(path: str | Path, kinds: list[Kind], *, map_name: str = "le
                 pbr["baseColorFactor"] = [1.0, 1.0, 1.0, 0.35]
             elif masked:
                 m.update(alphaMode="MASK", alphaCutoff=float(s.alpha_cutoff), doubleSided=True)
+            if tinted:
+                m.setdefault("extras", {})["tintByVertexColor"] = True
             doc["materials"].append(m)
             materials[key] = len(doc["materials"]) - 1
         return materials[key]
@@ -162,10 +181,10 @@ def add_placed_kinds(path: str | Path, kinds: list[Kind], *, map_name: str = "le
             if s.uvs is None:
                 raise ValueError("a textured surface needs UVs")
             att["TEXCOORD_0"] = _accessor(doc, out, np.asarray(s.uvs, np.float32)[used], target=34962)
-        else:
-            c = np.zeros((len(p), 4), np.uint8)
-            c[:, :3] = np.clip(np.round(np.asarray(s.colour or (0.6, 0.6, 0.6)) * 255.0), 0, 255)
-            c[:, 3] = 255
+        if s.texture is None or s.tints is not None:
+            c = np.full((len(p), 4), 255, np.uint8)
+            own = np.asarray(s.colour or (0.6, 0.6, 0.6)) if s.texture is None else np.asarray(s.tints, np.float64)[used]
+            c[:, :3] = np.clip(np.round(own * 255.0), 0, 255)
             att["COLOR_0"] = _accessor(doc, out, c, normalized=True, target=34962)
         index = faces.reshape(-1).astype(np.uint16 if len(p) < 65536 else np.uint32)
         return {"attributes": att, "indices": _accessor(doc, out, index, target=34963), "material": material(s), "mode": 4}
@@ -195,7 +214,7 @@ def add_placed_kinds(path: str | Path, kinds: list[Kind], *, map_name: str = "le
             attributes = {"TRANSLATION": _accessor(doc, out, at.astype(np.float32), minmax=True)}
             for r in range(3):
                 attributes[f"_ROW{r}"] = _accessor(doc, out, rows[:, r, :])
-            extras: dict = {"kind": kind.name, "lods": ids[1:], "triangles": triangles, "count": len(group), "height": round(float(high[1] - low[1]), 3)}
+            extras: dict = {**kind.extras, "kind": kind.name, "lods": ids[1:], "triangles": triangles, "count": len(group), "height": round(float(high[1] - low[1]), 3)}
             if kind.structure:
                 extras["drawAs"] = "structure"
             if kind.family:

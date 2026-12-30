@@ -3,6 +3,11 @@
 Releases are tagged `v<VERSION>`. Each entry names what changed; the **Docs**
 section below says which documentation page explains each feature.
 
+## 1.8.1
+
+- Placed kinds: a tint a corner on a textured surface (`Surface.tints`); an image the level has is not written again;
+  `Kind.extras` go to its nodes.
+
 ## 1.8.0
 
 - A level's repeated models as placed kinds in the game's own levels of detail (`placedkinds.py`): one node a model
