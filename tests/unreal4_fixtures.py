@@ -201,8 +201,13 @@ def static_lod(positions, faces, sections, *, uv_channels: int = 1, expand: bool
     return out
 
 
-def static_mesh_package(b: Builder, name: str, lods, materials: list[int], *, expand: bool = True) -> None:
-    """`lods`: [(positions, faces, sections)]; materials: package indices of the material imports."""
+def static_mesh_package(b: Builder, name: str, lods, materials: list[int], *, expand: bool = True,
+                        between: bytes | None = None, screens=None) -> None:
+    """
+    `lods`: [(positions, faces, sections)]; materials: package indices of the material imports.
+    `between`: the bytes 4.2x writes between the last level and the bounds (default the inlined level
+    count); `screens`: the eight screen sizes (default 1.0 each).
+    """
     cls = b.script_class("StaticMesh")
     elements = [b.obj("MaterialInterface", m) + b.tag("MaterialSlotName", "NameProperty", b.fname(f"slot{i}")) + b.none()
                 for i, m in enumerate(materials)]
@@ -214,10 +219,11 @@ def static_mesh_package(b: Builder, name: str, lods, materials: list[int], *, ex
         native += static_lod(positions, faces, sections, expand=expand)
     allp = np.concatenate([np.asarray(p, dtype=np.float32) for p, _f, _s in lods])
     lo, hi = allp.min(0), allp.max(0)
-    native += struct.pack("<B", len(lods)) + struct.pack("<7f", *((lo + hi) / 2), *((hi - lo) / 2), float(np.linalg.norm(hi - lo) / 2))
+    native += (struct.pack("<B", len(lods)) if between is None else between)
+    native += struct.pack("<7f", *((lo + hi) / 2), *((hi - lo) / 2), float(np.linalg.norm(hi - lo) / 2))
     native += struct.pack("<I", 0)
-    for _ in range(8):
-        native += struct.pack("<If", 1, 1.0)
+    for v in (screens or [1.0] * 8):
+        native += struct.pack("<If", 1, v)
     native += bytes(32)  # whatever follows (speedtree flag, occluder data ...)
     b.export(cls, name, props + native)
 
@@ -246,3 +252,34 @@ def box(size=100.0):
     f = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4),
          (1, 5, 7), (1, 7, 3)]
     return np.array(p, dtype=np.float32), np.array(f)
+
+
+# ------------------------------------------------------------------ textures
+
+
+def texture_package(b: Builder, name: str, width: int, height: int, levels: list[bytes], *, in_ubulk: int = 1,
+                    header_size_hint: int = 0) -> bytes:
+    """
+    A cooked 4.26 `Texture2D` of DXT1 levels: the first `in_ubulk` levels in the `.ubulk` (returned),
+    the rest inline in the export, the way the cook splits large and small levels.
+    """
+    cls = b.script_class("Texture2D")
+    props = b.tag("ImportedSize", "StructProperty", struct.pack("<ii", width, height), struct_name="IntPoint") + b.none()
+    native = struct.pack("<I", 0)  # no GUID
+    native += struct.pack("<HH", 1, 1) + struct.pack("<I", 1)  # strip flags x2, cooked
+    native += b.fname("PF_DXT1") + struct.pack("<q", 0)  # format name, skip offset
+    native += struct.pack("<iii", width, height, 1) + fstring("PF_DXT1") + struct.pack("<ii", 0, len(levels))
+    ubulk = bytearray()
+    w, h = width, height
+    for i, raw in enumerate(levels):
+        if i < in_ubulk:
+            native += struct.pack("<II", 1, 0x10501) + struct.pack("<iiq", len(raw), len(raw), len(ubulk))
+            ubulk += raw
+        else:
+            native += struct.pack("<II", 1, 0x48) + struct.pack("<iiq", len(raw), len(raw), 0) + raw
+        native += struct.pack("<iii", w, h, 1)
+        w, h = max(1, w // 2), max(1, h // 2)
+    native += struct.pack("<I", 0)  # not virtual
+    native += b.fname("None")
+    b.export(cls, name, props + native)
+    return bytes(ubulk)

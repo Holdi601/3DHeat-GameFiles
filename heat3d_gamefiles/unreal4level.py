@@ -89,6 +89,28 @@ def transform_value(t: dict | None) -> np.ndarray:
     return quat_matrix(t.get("Rotation") or (0, 0, 0, 1), t.get("Translation") or (0, 0, 0), t.get("Scale3D") or (1, 1, 1))
 
 
+class Resolved(str):
+    """An object reference inherited from a template in another package, as the path it names there."""
+
+
+def _resolve_refs(package: Package4, value):
+    """Object references of a template's properties as paths, so they keep meaning outside its package."""
+    if isinstance(value, ObjectRef):
+        return Resolved(package.object_path(value.index)) if value else value
+    if isinstance(value, list):
+        return [_resolve_refs(package, v) for v in value]
+    return value
+
+
+def ref_path(package: Package4, value) -> str:
+    """The path an object property names: its own package's reference, or one inherited from a template."""
+    if isinstance(value, Resolved):
+        return str(value)
+    if isinstance(value, ObjectRef) and value:
+        return package.object_path(value.index)
+    return ""
+
+
 class Templates:
     """Archetype properties, by object path, across packages (each package opened once)."""
 
@@ -120,6 +142,8 @@ class Templates:
             found = self.resolve(package, export.template_index)
             if found is not None:
                 base = self.props_of(found[0], found[1], depth + 1)
+                if found[0] is not package:
+                    base = {k: _resolve_refs(found[0], v) for k, v in base.items()}
         merged = {**base, **own}
         self._props[key] = merged
         return merged
@@ -213,15 +237,15 @@ def read_level(package: Package4, packages=None, templates: Templates | None = N
             continue
         q = p(e)
         mesh = q.get("StaticMesh")
-        if not isinstance(mesh, ObjectRef) or not mesh:
+        if not ref_path(package, mesh):
             level.skipped["no mesh"] = level.skipped.get("no mesh", 0) + 1
             continue
         owner = package.outer_export(e)
         mats = []
         for ref in q.get("OverrideMaterials") or []:
-            mats.append(package.object_path(ref.index) if isinstance(ref, ObjectRef) and ref else "")
+            mats.append(ref_path(package, ref))
         visible = bool(q.get("bVisible", True)) and not bool(q.get("bHiddenInGame", False))
-        pl = Placement(mesh=package.object_path(mesh.index), matrix=world_of(e), component=cls,
+        pl = Placement(mesh=ref_path(package, mesh), matrix=world_of(e), component=cls,
                        actor=owner.name if owner else "", materials=mats, visible=visible)
         if "Instanced" in cls:
             _props, start = package.properties(e)

@@ -13,7 +13,7 @@ from heat3d_gamefiles.unreal4level import read_level, read_world, trs_matrix
 from heat3d_gamefiles.unreal4mesh import MeshShelf4, read_skeletal_mesh4, read_static_mesh4, scan_lods
 
 from .test_pak import build_pak
-from .unreal4_fixtures import Builder, box, skeletal_mesh_package, static_mesh_package
+from .unreal4_fixtures import Builder, box, skeletal_mesh_package, static_mesh_package, texture_package
 
 
 def mesh_builder(expand=True, unversioned=False):
@@ -224,3 +224,60 @@ def test_package_keys():
     assert _package_key("/Game/Cars/X.X") == "/game/cars/x"
     assert _package_key("/Game/Cars/X") == "/game/cars/x"
     assert isinstance(SoftPath("a"), SoftPath)
+
+
+def test_bounds_and_screen_sizes_after_a_4_26_tail():
+    """4.26 writes more buffer sizes, the inlined level count and a distance field flag per level between the
+    last level and the bounds; the bounds are found by the screen sizes that follow them."""
+    b = Builder()
+    mat = b.object_import("/Game/Materials/M_Tyre", "M_Tyre", "MaterialInstanceConstant")
+    p, f = box(200)
+    between = struct.pack("<III", 2316, 246, 492) + struct.pack("<BI", 2, 0) + struct.pack("<II", 0, 0)
+    static_mesh_package(b, "SM_Tyres", [(p, f, [(0, 0, 12)]), (p, f[:6], [(0, 0, 6)])], [mat], between=between,
+                        screens=[1.0, 0.3, 0, 0, 0, 0, 0, 0])
+    uasset, uexp = b.build()
+    mesh = read_static_mesh4(Package4(uasset, uexp, "x.uasset"))
+    assert len(mesh.lods) == 2 and mesh.lods[0].uvs is not None  # walked, not scanned
+    assert np.allclose(mesh.bounds[1], (100, 100, 100))
+    assert np.allclose(mesh.screen_sizes[:2], (1.0, 0.3))
+
+
+def test_template_references_keep_their_own_package():
+    """A component's mesh and materials inherited from a blueprint template are that package's references,
+    whatever index they have in the map."""
+    files = _level_packages()
+    bp = Builder()
+    for i in range(3):  # other imports first, so the indices differ from the map's
+        bp.object_import(f"/Game/Other/Thing{i}", f"Thing{i}", "Texture2D")
+    mesh = bp.object_import("/Game/Track/SM_Road", "SM_Road")
+    mat = bp.object_import("/Game/Track/M_Wall", "M_Wall", "MaterialInstanceConstant")
+    cls = bp.script_class("StaticMeshComponent")
+    bpc = bp.export(bp.script_class("BlueprintGeneratedClass"), "BP_Barrier_C")
+    bp.export(cls, "Wall_GEN_VARIABLE", bp.obj("StaticMesh", mesh) + bp.obj_array("OverrideMaterials", [mat]) + bp.none()
+              + struct.pack("<I", 0), outer=bpc)
+    files["AC2/Content/Track/BP_Barrier"] = bp.build()
+    packages = FakePackages(files)
+    level = read_level(packages.open("/Game/Track/Main"), packages)
+    wall = next(p for p in level.placements if p.actor == "BP_Barrier_2")
+    assert wall.mesh == "/Game/Track/SM_Road.SM_Road"
+    assert wall.materials == ["/Game/Track/M_Wall.M_Wall"]
+
+
+def test_texture_levels_from_the_ubulk_and_inline():
+    from heat3d_gamefiles.unreal4texture import read_texture4, texture_levels
+
+    def dxt1(w, h, rgb565):
+        blocks = max(1, w // 4) * max(1, h // 4)
+        return (struct.pack("<HHI", rgb565, rgb565, 0)) * blocks
+
+    red, blue = 0xF800, 0x001F
+    b = Builder()
+    ubulk = texture_package(b, "T_Wall", 16, 16, [dxt1(16, 16, red), dxt1(8, 8, blue), dxt1(4, 4, blue)], in_ubulk=1)
+    uasset, uexp = b.build()
+    pkg = Package4(uasset, uexp, "AC2/Content/Track/T_Wall.uasset", ubulk)
+    name, mips = texture_levels(pkg)
+    assert name == "PF_DXT1" and [(m.width, m.height) for m in mips] == [(16, 16), (8, 8), (4, 4)]
+    big = read_texture4(pkg, largest=16)
+    assert big.shape == (16, 16, 4) and big[0, 0, 0] > 240 and big[0, 0, 2] < 16  # red, from the .ubulk
+    small = read_texture4(pkg, largest=8)
+    assert small.shape == (8, 8, 4) and small[0, 0, 2] > 240  # blue, inline

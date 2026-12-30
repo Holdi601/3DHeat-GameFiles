@@ -128,6 +128,33 @@ def _lod(r: Reader, flags: int, expand: bool, adjacency: bool) -> Lod | None:
     return Lod(positions=positions, faces=indices.reshape(-1, 3), sections=sections, uvs=uvs, channels=table)
 
 
+def _tail(data: bytes, at: int, window: int = 160) -> tuple[tuple, list[float]]:
+    """
+    The mesh's bounds and its levels' screen sizes, after the last level.
+
+    Between the last level and the bounds 4.2x versions write a varying run
+    (more buffer sizes, the inlined level count, a ray tracing flag, one
+    distance field flag per level), so the bounds are found by what follows
+    them: `bLODsShareStaticLighting` (0 or 1), then eight cooked
+    `FPerPlatformFloat` screen sizes (1 and a size each), the first of them
+    above 0. Each level is drawn while the mesh covers at least its screen
+    size (the share of the screen's height its bounding sphere spans).
+    """
+    end = min(len(data) - 100, at + window)
+    for o in range(at, end + 1):
+        share, cooked, first = struct.unpack_from("<IIf", data, o + 28)
+        if share > 1 or cooked != 1 or not 0.0 < first <= 16.0:
+            continue
+        bounds = struct.unpack_from("<7f", data, o)
+        if not all(abs(v) < 1e8 for v in bounds) or min(bounds[3:]) < 0:
+            continue
+        pairs = struct.unpack_from("<" + "If" * 8, data, o + 32)
+        if any(pairs[i] != 1 for i in range(0, 16, 2)):
+            continue
+        return bounds, [pairs[i] for i in range(1, 16, 2)]
+    raise MeshError("bounds not found after the last level")
+
+
 def _material_paths(package: Package4, props: dict, key: str = "StaticMaterials") -> list[str]:
     out = []
     for m in props.get(key) or []:
@@ -177,12 +204,9 @@ def read_static_mesh4(package: Package4, *, all_levels: bool = True, export=None
                         probe.take("<H")
                         _sections(probe, option[0])
                     else:
-                        probe = Reader(data, r.at, package.names)
-                        probe.take("<B")
-                        bounds = probe.take("<7f")
-                        if not all(abs(v) < 1e8 for v in bounds) or bounds[6] < 0:
-                            raise MeshError("bounds out of range")
+                        bounds, screen = _tail(data, r.at)
                         out.bounds = bounds[:3], bounds[3:6], bounds[6]
+                        out.screen_sizes = screen  # type: ignore[attr-defined]
                     layout = option
                     break
                 except (MeshError, UE4Error, struct.error, ValueError) as exc:

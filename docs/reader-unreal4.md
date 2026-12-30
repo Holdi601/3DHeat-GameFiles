@@ -13,12 +13,15 @@ Unreal 4 games ship their content as cooked packages inside `.pak` archives
 as far as a course needs. They follow the layout Unreal 4.26 cooks (4.23-4.27
 read the same way) and are tested on packages built that way; no Unreal 4
 game with plain *versioned* packages was installed to check them against yet.
+They were checked on a racing game's 4.2x tracks (unversioned headers, tagged
+properties): placements, meshes with their UVs and sections, and textures.
 
 | Layer | Module |
 |---|---|
 | packages: summary, names, imports, exports, tagged properties | [`unreal4.py`](https://github.com/Holdi601/3DHeat-GameFiles/blob/main/heat3d_gamefiles/unreal4.py) |
 | static and skeletal meshes | [`unreal4mesh.py`](https://github.com/Holdi601/3DHeat-GameFiles/blob/main/heat3d_gamefiles/unreal4mesh.py) |
 | levels: placed and instanced meshes, streamed sub-levels | [`unreal4level.py`](https://github.com/Holdi601/3DHeat-GameFiles/blob/main/heat3d_gamefiles/unreal4level.py) |
+| textures: the pixels of a `Texture2D` level | [`unreal4texture.py`](https://github.com/Holdi601/3DHeat-GameFiles/blob/main/heat3d_gamefiles/unreal4texture.py) |
 
 ## Packages (`unreal4.py`)
 
@@ -65,6 +68,13 @@ array ending where it starts, whose largest index is `n - 1`. A static mesh
 the walk cannot read falls back to the same search. That path gives one
 section per level.
 
+After the last level 4.2x versions write a run that varies (more buffer
+sizes, the inlined level count, a ray tracing flag, a distance field flag per
+level), so the bounds are found by what follows them: the
+`bLODsShareStaticLighting` flag and eight cooked screen sizes (1 and a float
+each). The screen sizes are kept as `StaticMesh.screen_sizes`: level i is drawn
+while the mesh's bounding sphere covers at least that share of the screen.
+
 Positions are Unreal's: centimetres, X forward, Y right, Z up.
 
 ## Levels (`unreal4level.py`)
@@ -79,7 +89,18 @@ typically a blueprint component's mesh - is read from its template (the
 export its `TemplateIndex` names, in this package or another). Instanced
 components add `PerInstanceSMData` (a 4x4 matrix an instance). Streaming
 level objects give the sub-levels with their `LevelTransform`;
-`read_world(packages, name)` folds them in.
+`read_world(packages, name)` folds them in. An object property inherited from a
+template in another package is kept as the path it names there (`Resolved`),
+since its index means nothing in the map's package.
+
+## Textures (`unreal4texture.py`)
+
+`read_texture4(package, largest=2048)` finds the cooked platform data by its
+shape (width, height, slices, the format string), reads the mip table (each
+level's cooked flag, bulk data header and size) and decodes the largest level
+no bigger than `largest` whose bytes are stored: inline in the export, in the
+`.ubulk` at the level's offset, or at the end of the package. Optional levels
+(`.uptnl`) are skipped.
 
 Matrices are row vectors (`v' = v @ M`) in Unreal's centimetres, Z up.
 

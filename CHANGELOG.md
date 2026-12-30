@@ -3,6 +3,17 @@
 Releases are tagged `v<VERSION>`. Each entry names what changed; the **Docs**
 section below says which documentation page explains each feature.
 
+## 1.6.0
+
+- Unreal 4 textures (`unreal4texture.py`): a `Texture2D`'s cooked levels (DXT1/3/5, BC4/5/7, BGRA8, G8)
+  from the `.ubulk`, inline in the export or at the end of the package; the largest level up to a size.
+- Unreal 4 meshes: the bounds after the last level are found by the screen sizes that follow them, so the
+  extra fields 4.26 writes there (more buffer sizes, the inlined level count, distance field flags) no
+  longer send real meshes to the buffer scan (which loses UVs and sections). Each level's screen size is
+  kept (`StaticMesh.screen_sizes`).
+- Unreal 4 levels: a component's mesh and materials inherited from a template in another package (a
+  blueprint) are that package's references; they were read as the map's, naming the wrong objects.
+
 ## 1.5.0
 
 - Unreal 4 cooked packages (`unreal4.py`): the `.uasset` summary (4.26, and Unreal 5's legacy headers),
