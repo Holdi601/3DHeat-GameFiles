@@ -480,6 +480,10 @@ def main(argv: list[str] | None = None) -> int:
         return delegate(VERBS[argv[0]], argv)
     if argv and argv[0] == "course":
         return _course(argv)
+    if argv and argv[0] == "lod-steps":
+        from . import lodcells
+
+        return lodcells.main(argv[1:])
 
     sub = parser.add_subparsers(dest="verb", required=True)
 
@@ -516,6 +520,7 @@ def main(argv: list[str] | None = None) -> int:
         ("level", "a Frostbite level as one .glb (heat3d-battlefield-maps)"),
         ("enfusion-worlds", "the worlds of an installed Arma Reforger (heat3d-reforger-maps)"),
         ("enfusion-world", "an Arma Reforger world as one .glb (heat3d-reforger-maps)"),
+        ("lod-steps", "give a baked level's structures detail steps (cells with simplified shapes)"),
     ):
         sub.add_parser(verb, help=help_text, add_help=False)
 

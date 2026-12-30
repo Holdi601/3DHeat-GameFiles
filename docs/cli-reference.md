@@ -12,12 +12,12 @@ do not edit it by hand. The other pages explain each command step by step.
 
 ```text
 usage: heat3d_gamefiles [-h]
-                        {identify,list,extract,meshes,course,courses,races,cars,terrain,levels,level,enfusion-worlds,enfusion-world,ue-maps,ue-map} ...
+                        {identify,list,extract,meshes,course,courses,races,cars,terrain,levels,level,enfusion-worlds,enfusion-world,lod-steps,ue-maps,ue-map} ...
 
 Read level data out of shipped game archives.
 
 positional arguments:
-  {identify,list,extract,meshes,course,courses,races,cars,terrain,levels,level,enfusion-worlds,enfusion-world,ue-maps,ue-map}
+  {identify,list,extract,meshes,course,courses,races,cars,terrain,levels,level,enfusion-worlds,enfusion-world,lod-steps,ue-maps,ue-map}
     identify            say what a file is
     list                list what is inside an archive
     extract             write one entry to disk
@@ -36,6 +36,8 @@ positional arguments:
     enfusion-worlds     the worlds of an installed Arma Reforger (heat3d-reforger-
                         maps)
     enfusion-world      an Arma Reforger world as one .glb (heat3d-reforger-maps)
+    lod-steps           give a baked level's structures detail steps (cells with
+                        simplified shapes)
     ue-maps             list the World Partition maps of an Unreal 5 game
     ue-map              export an Unreal 5 World Partition map: landscape, HLOD
                         structures, water
@@ -141,6 +143,25 @@ Run by [`heat3d-reforger-maps`](https://holdi601.github.io/3DHeat-Ext-Reforger/c
 ## `enfusion-world`
 
 Run by [`heat3d-reforger-maps`](https://holdi601.github.io/3DHeat-Ext-Reforger/cli-reference.html) with the same arguments; see its command reference.
+
+## `lod-steps`
+
+```text
+usage: heat3d_gamefiles lod-steps [-h] [-o OUT] [--cell-triangles CELL_TRIANGLES]
+                                  [--tolerance-px TOLERANCE_PX]
+                                  glb
+
+give a baked level's structures detail steps
+
+positional arguments:
+  glb
+
+options:
+  -h, --help            show this help message and exit
+  -o, --out OUT         write here (default: in place)
+  --cell-triangles CELL_TRIANGLES
+  --tolerance-px TOLERANCE_PX
+```
 
 ## `ue-maps`
 

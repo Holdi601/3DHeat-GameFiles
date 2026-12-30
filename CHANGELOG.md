@@ -3,6 +3,15 @@
 Releases are tagged `v<VERSION>`. Each entry names what changed; the **Docs**
 section below says which documentation page explains each feature.
 
+## 1.7.0
+
+- Detail steps for baked levels (`lodcells.py`, verb `lod-steps`): a level's `structure:` parts cut into
+  cells of the map, each a placed kind whose finest shape is the cell's triangles bit for bit and whose
+  coarser shapes (about 1/4, 1/16, 1/64) are grid-clustered onto existing corners, with
+  `extras.lodDistances` from each step's error (one pixel at 1080p) and `extras.lodSource = "simplified"`,
+  so 3DHeat's Level detail has real steps while Full stays the level as written. Game readers call
+  `add_lod_steps` after writing a level.
+
 ## 1.6.0
 
 - Unreal 4 textures (`unreal4texture.py`): a `Texture2D`'s cooked levels (DXT1/3/5, BC4/5/7, BGRA8, G8)

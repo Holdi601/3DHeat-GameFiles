@@ -122,6 +122,39 @@ bounding-box diagonal times the copy's scale, since there is no driving to
 measure distance from. The terrain backdrop is never left out. A level comes to
 about ten million triangles automatically.
 
+## Detail steps for 3DHeat (`lod-steps`)
+
+A level written as one baked mesh has one shape: 3DHeat's **Level detail** (Full,
+Auto, Simplified) has nothing to choose from. `lod-steps` gives it steps without
+changing what Full draws (`heat3d_gamefiles/lodcells.py`):
+
+- the `structure:` parts are cut into cells of the map, about 120,000 triangles
+  each, by where their triangles lie;
+- each cell becomes one placed kind (`EXT_mesh_gpu_instancing`, one placement,
+  `extras.drawAs = "structure"`). Its finest shape is the cell's own triangles
+  exactly as written, bit for bit once its placement is added back; triangles
+  repeated on one spot are kept once, as 3DHeat does with baked ones;
+- then up to three simplified shapes, each about a quarter of the one before.
+  The corners are clustered on a grid and each moves onto an existing corner of
+  its box, so no corner moves further than one box, UVs, normals and colours
+  stay those of real corners, and seams between materials stay closed;
+- `extras.lodDistances`: how far each shape is drawn, where the next one's error
+  is under one pixel on a 1080-pixel, 60-degree view; `extras.lodSource =
+  "simplified"` tells 3DHeat the coarser shapes are ours, so Full draws the
+  finest everywhere.
+
+Ground, water, navigation meshes, placed kinds a game already has, helpers and
+parts with layer weights stay as they were. A level under 50,000 structure
+triangles, or one that has steps already, is left alone. Game readers run it
+after writing a level; by hand:
+
+```text
+python -m heat3d_gamefiles lod-steps <level.glb> [-o <out.glb>] [--cell-triangles N] [--tolerance-px P]
+```
+
+The file grows by about a third of its structure geometry. Placed kinds have no
+edge lines, are not picked by a click and take no hit marks in 3DHeat yet.
+
 ## Choosing a number
 
 | You want | Try |
