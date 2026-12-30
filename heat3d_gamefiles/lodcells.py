@@ -456,7 +456,8 @@ def _simplify_levels(pos, faces, group, uv, ratios, min_faces, quantile=0.98):
     border[open_e % nw] = True
 
     # Corners by (material group, welded vertex), to find a corner of the same material at a vertex.
-    corner_group = np.zeros(n_base, np.int64)
+    # A corner no face uses (its face was a repeat) belongs to no group: it is never picked.
+    corner_group = np.full(n_base, -1, np.int64)
     corner_group[faces.reshape(-1)] = np.repeat(group, 3)
     src_of = np.arange(n_base, dtype=np.int64)
     uvx = uv

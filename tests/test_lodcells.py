@@ -104,6 +104,9 @@ def town(tmp_path):
     m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 200.5, 0, 50.25, 1]
     d.node("structure:wall", [d.prim(pos, uv, nrm, tri, 0)], m)
     d.node("structure:wall again", [d.prim(pos, uv, nrm, tri, 0)], m)
+    # The same wall a third time in another material: dropped as a repeat, its corners used by no face, never
+    # picked for a coarser shape of the first wall's material (they once were: "a corner taken from another material").
+    d.node("structure:wall roofed", [d.prim(pos, uv, nrm, tri, 1)], m)
     # A helper the viewer never draws, and a primitive with layer weights: both stay baked.
     d.node("structure:block collision", [d.prim(pos, uv, nrm, tri, 0)])
     w = d.acc(np.tile([255, 0, 0, 0], (len(pos), 1)).astype(np.uint8), 5121, "VEC4", True)
@@ -152,11 +155,15 @@ def test_finest_shapes_are_the_baked_triangles_bit_for_bit(town, tmp_path):
     after = [p for n in _cells(d1) for p in _shape_prims(d1, b1, n, n["mesh"])]
     a, b = _corner_rows(d0, b0, before), _corner_rows(d1, b1, after)
     # The doubled wall is drawn once (the viewer drops repeats of baked triangles the same way).
-    assert st["repeats"] == 5 * 4 * 4 * 2
+    assert st["repeats"] == 2 * 5 * 4 * 4 * 2
     assert len(b) == len(a) - st["repeats"]
-    ua = np.unique(a, axis=0)
-    ub = np.unique(b, axis=0)
-    assert len(ua) == len(ub) and (ua == ub).all()
+    # Every finest triangle is one of the baked ones, bit for bit; the baked ones not drawn are the repeats.
+    v = np.dtype((np.void, a.dtype.itemsize * a.shape[1]))
+    sa = np.ascontiguousarray(a).view(v).ravel()
+    sb = np.ascontiguousarray(b).view(v).ravel()
+    assert np.isin(sb, sa).all()
+    assert len(np.unique(sb)) == len(sb)
+    assert len(np.unique(sa)) - len(sb) == 5 * 4 * 4 * 2  # the wall in the other material
 
 
 def test_steps_get_coarser_with_rising_distances_and_keep_materials(town, tmp_path):
@@ -252,3 +259,24 @@ def test_translation_keeps_every_corner_exact():
     assert ((local + t) == pos).all()
     # Near the middle of the cell, not at the origin.
     assert abs(t[0] - 1253) < 2 and abs(t[2] + 856) < 2
+
+
+def test_a_corner_no_face_uses_is_never_picked():
+    # Corners whose only face was a repeat stand first, on the same spots and UVs as the drawn ones: a coarser shape
+    # must take the drawn corners (an unused corner of another material's range broke the write).
+    n = 24
+    g = np.stack(np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij"), -1).reshape(-1, 2).astype(np.float32)
+    pos1 = np.stack([g[:, 0], np.sin(g[:, 0]) * 0.1, g[:, 1]], 1).astype(np.float32)
+    uv1 = (g / n).astype(np.float32)
+    k = len(pos1)
+    pos = np.concatenate([pos1, pos1])
+    uv = np.concatenate([uv1, uv1])
+    q = (np.arange(n)[:, None] * (n + 1) + np.arange(n)[None, :]).reshape(-1)
+    faces = np.concatenate([np.stack([q, q + 1, q + n + 2], 1), np.stack([q, q + n + 2, q + n + 1], 1)]) + k
+    group = np.zeros(len(faces), np.int64)
+    levels, ext_pos, ext_src = L._simplify_levels(pos, faces, group, uv, (0.25, 0.0625), 8)
+    assert levels
+    for f, _err, _g in levels:
+        orig = f[f < len(pos)]
+        assert (orig >= k).all()
+    assert (ext_src >= k).all()

@@ -3,6 +3,11 @@
 Releases are tagged `v<VERSION>`. Each entry names what changed; the **Docs**
 section below says which documentation page explains each feature.
 
+## 1.7.1
+
+- `lod-steps`: a corner whose only face was a repeat (left out) is never taken for a coarser shape; on some maps
+  such a corner of another material stopped the write ("a corner taken from another material").
+
 ## 1.7.0
 
 - Detail steps for baked levels (`lodcells.py`, verb `lod-steps`): a level's `structure:` parts cut into

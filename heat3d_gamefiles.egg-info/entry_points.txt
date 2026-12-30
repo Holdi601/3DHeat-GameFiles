@@ -1,0 +1,2 @@
+[console_scripts]
+heat3d-gamefiles = heat3d_gamefiles.cli:main
