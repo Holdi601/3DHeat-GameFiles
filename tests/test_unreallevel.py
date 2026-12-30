@@ -17,7 +17,7 @@ import pytest
 
 from heat3d_gamefiles.unreallandscape import LandscapeError, read_landscape
 from heat3d_gamefiles.unreallevel import _bounds_hold, find_paks, ground_mesh, list_maps, map_name, to_viewer, water_surface
-from heat3d_gamefiles.unrealmesh import read_static_mesh
+from heat3d_gamefiles.unrealmesh import _screen_sizes, read_static_mesh
 from heat3d_gamefiles.zen import Package
 
 from .unreal_fixtures import fstring, unversioned, zen_package
@@ -165,6 +165,23 @@ class TestStaticMeshes:
         lod = mesh.lods[0]
         assert lod.faces.tolist() == [[0, 1, 2]]
         assert np.allclose(lod.positions[1], (1, 0, 0))
+        assert mesh.screen_sizes == []
+
+    def test_the_sizes_on_screen_are_found_after_the_last_level(self):
+        def sizes(*values):
+            return b"".join(struct.pack("<If", 1, v) for v in (*values, *[0.0] * (8 - len(values))))
+
+        names = ["None", "StaticMesh_0"]
+        # Some other data between the level and them, a run of ones in it.
+        data = _mesh_native(0, bounds=True) + bytes(3) + struct.pack("<4I", 1, 1, 1, 1) + bytes(61) + sizes(2.0) + bytes(20)
+        package = _package(names, [{"name": 1, "cls": SCRIPT | 5, "data": data}])
+        assert read_static_mesh(package, export=package.exports[0]).screen_sizes == [2.0]
+        run = sizes(2.0, 0.75, 0.05)
+        assert _screen_sizes(bytes(5) + run, 0, 3) == pytest.approx([2.0, 0.75, 0.05])
+        # As many as levels, falling, and in one place only.
+        assert _screen_sizes(run, 0, 2) == [] and _screen_sizes(run, 0, 4) == []
+        assert _screen_sizes(sizes(0.5, 0.75), 0, 2) == []
+        assert _screen_sizes(run + bytes(4) + run, 0, 3) == []
 
 
 # --------------------------------------------------------------------------

@@ -57,6 +57,9 @@ class StaticMesh:
     lods: list[Lod] = field(default_factory=list)
     #: The bounds the mesh keeps for itself: origin, extent, radius (cm).
     bounds: tuple = ()
+    #: The size on screen from which down each level is drawn (Unreal's ScreenSize: the share of the view's height
+    #: its bounding sphere spans), one a level, falling. Empty where the file's were not found.
+    screen_sizes: list = field(default_factory=list)
 
     def triangle_count(self, level: int) -> int:
         return len(self.lods[level].faces)
@@ -154,7 +157,31 @@ def read_static_mesh(package: Package, *, all_levels: bool = True, export=None) 
             break
     if not out.lods:
         raise MeshError(f"{package.path}: no level of detail is stored inline")
+    if len(out.lods) == count:
+        out.screen_sizes = _screen_sizes(data, r.at, count)
     return out
+
+
+def _screen_sizes(data: bytes, at: int, count: int) -> list[float]:
+    """
+    The levels' screen sizes: eight cooked `FPerPlatformFloat` (1, then the size), one for each level and zeros after,
+    each smaller than the one before. What lies between them and the last level (Nanite's resources, distance field
+    data, the mesh's bounds) differs by version, so they are found by that shape; two places that fit are none.
+    Checked on the meshes one shipped stage places: one place in each of the 264 that read.
+    """
+    one = b"\x01\0\0\0"
+    found: list[float] = []
+    at = data.find(one, at)
+    while 0 <= at <= len(data) - 64:
+        v = struct.unpack_from("<" + "If" * 8, data, at)
+        sizes = v[1::2]
+        used, rest = sizes[:count], sizes[count:]
+        if all(f == 1 for f in v[::2]) and 0 < used[0] <= 16 and used[-1] > 0 and not any(rest) and all(a >= b for a, b in zip(used, used[1:])):
+            if found:
+                return []
+            found = [float(s) for s in used]
+        at = data.find(one, at + 1)
+    return found
 
 
 def _read_lod(r: _Reader, bounds: bool = True) -> Lod | None:

@@ -8,6 +8,7 @@ section below says which documentation page explains each feature.
 - A level's repeated models as placed kinds in the game's own levels of detail (`placedkinds.py`): one node a model
   with its placements (`EXT_mesh_gpu_instancing`, exact rows), each level once, `extras.lodDistances` from the game's
   sizes on screen (`distance_of_pixels`, `distance_of_screen_size`). Added to a level that is written already.
+- Unreal 5 meshes: each level's size on screen (`StaticMesh.screen_sizes`), as Unreal 4's had already.
 - `lod-steps`: an object a replay can break (`... breakable <id>` in its node's name) stays one in its cell, in every
   shape (`_BREAKABLE` at the corners, `extras.breakables`), so a level with destruction can have detail steps.
 
