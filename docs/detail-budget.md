@@ -152,8 +152,21 @@ after writing a level; by hand:
 python -m heat3d_gamefiles lod-steps <level.glb> [-o <out.glb>] [--cell-triangles N] [--tolerance-px P]
 ```
 
-The file grows by about a third of its structure geometry. Placed kinds have no
-edge lines, are not picked by a click and take no hit marks in 3DHeat yet.
+The file grows by about a third of its structure geometry. An object a replay
+can break (`... breakable <id>` in its node's name) stays one in its cell: its
+corners carry its number (`_BREAKABLE`, counted from 1 in the cell's
+`extras.breakables`) in every shape, so 3DHeat can take it out of the level.
+
+### The game's own levels of detail (`placedkinds.py`)
+
+Simplified shapes are the second choice. A reader that has a model's own levels
+of detail writes them with `heat3d_gamefiles.placedkinds.add_placed_kinds`: each
+model once per level, its copies as placements, `extras.lodDistances` the
+distances at which the game changes from one to the next (`distance_of_pixels`
+for a size in pixels, `distance_of_screen_size` for Unreal's share of the
+screen). `worth_placing` says which models gain by it; the rest stays baked and
+gets the detail steps above. The file then holds a model's triangles once however
+many copies stand in the level.
 
 ## Choosing a number
 

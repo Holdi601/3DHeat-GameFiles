@@ -250,6 +250,36 @@ def test_in_place_and_a_whole_file(town, tmp_path):
     assert not (tmp_path / "copy.glb.lodtmp").exists()
 
 
+def test_a_breakable_object_stays_one_in_every_shape(tmp_path):
+    d = _Doc()
+    boxes = {}
+    for k in range(4):
+        # Houses wall to wall: their corners weld, and still none takes the other's.
+        pos, uv, nrm, tri = _box(12.0 * k, 0, 12, 9, 7, 16)
+        d.node(f"structure:house {k}" + (f" breakable {70 + k}" if k != 2 else ""), [d.prim(pos, uv, nrm, tri, k % 2)])
+        boxes[k] = len(tri)
+    src, out = tmp_path / "b.glb", tmp_path / "out.glb"
+    d.save(src)
+    st = L.add_lod_steps(src, out, min_triangles=100)
+    assert st["cells"] == 1 and len(st["steps"]) >= 3
+    doc, b = L.read_glb(out)
+    n = _cells(doc)[0]
+    ids = n["extras"]["breakables"]
+    assert ids == ["70", "71", "73"]
+    for step, mesh in enumerate([n["mesh"], *n["extras"]["lods"]]):
+        prims = _shape_prims(doc, b, n, mesh)
+        assert len(prims) == 2  # one a material, as without breakable objects
+        seen = {}
+        for p in prims:
+            of = p.attrs["_BREAKABLE"].reshape(-1)
+            assert (of[p.tris] == of[p.tris[:, :1]]).all()
+            for i in np.unique(of):
+                seen[int(i)] = int((of[p.tris[:, 0]] == i).sum())
+        assert sorted(seen) == [0, 1, 2, 3]
+        if step == 0:
+            assert seen == {1: boxes[0], 2: boxes[1], 0: boxes[2], 3: boxes[3]}
+
+
 def test_translation_keeps_every_corner_exact():
     rng = np.random.default_rng(1)
     pos = (rng.random((5000, 3)) * [37.3, 9.1, 41.7] + [1234.567, -3.2, -876.5]).astype(np.float32)

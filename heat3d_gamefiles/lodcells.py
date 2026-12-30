@@ -35,6 +35,10 @@ Quadric edge collapse (tried first) moved the outlines of the open pieces game
 levels are made of (72 % of a Counter-Strike cell's corners lie on an open
 edge) by metres at a quarter of the triangles.
 
+An object a replay can break (a node named ``... breakable <id>``) stays one in
+its cell: its corners carry its number (``_BREAKABLE``, counted from 1 in the
+cell's ``extras.breakables``), in every shape, so a struck wall leaves the level.
+
 Ground, water, navigation meshes, the game's own placed kinds, helpers the viewer
 never draws, and anything with attributes the placed-kind path does not draw
 (layer weights, morph targets, skins) are left exactly as they are.
@@ -60,6 +64,8 @@ REF_FOCAL_PX = 540.0 / math.tan(math.pi / 6)
 
 #: Node names the viewer reads as structures (classify.ts: the exporter's label).
 _ROLE = re.compile(r"^\s*([A-Za-z]+)\s*[:|]")
+#: A part a replay can break, by its node's name (breakables.ts); in a cell its corners say which (`_BREAKABLE`).
+_BREAKABLE = re.compile(r" breakable (\d+)$")
 #: Helpers the viewer never draws (modelParse.ts HELPER_MESH).
 _HELPER = re.compile(r"(collision|audioblocker|occluder)", re.I)
 #: Attributes a placed kind's shape carries; anything else keeps its node baked.
@@ -162,16 +168,17 @@ def _local(node: dict) -> np.ndarray:
 class _Prim:
     """One eligible primitive in world space: positions, its other attributes as stored, triangles."""
 
-    __slots__ = ("node", "material", "pos", "attrs", "fmt", "tris", "sig")
+    __slots__ = ("node", "material", "pos", "attrs", "fmt", "tris", "breakable", "sig")
 
-    def __init__(self, node, material, pos, attrs, fmt, tris):
+    def __init__(self, node, material, pos, attrs, fmt, tris, breakable=None):
         self.node = node
         self.material = material
         self.pos = pos  # (n, 3) float32, world
         self.attrs = attrs  # name -> (n, c) array as stored (or float32)
         self.fmt = fmt  # name -> (componentType, normalized, comps)
         self.tris = tris  # (m, 3) int64
-        self.sig = (material, tuple(sorted((k, v) for k, v in fmt.items())))
+        self.breakable = breakable  # the id of the breakable object it is, or None
+        self.sig = (material, tuple(sorted((k, v) for k, v in fmt.items())), breakable)
 
 
 def _role(name: str) -> str | None:
@@ -231,6 +238,7 @@ def _read_prims(doc: dict, binary: memoryview, picked) -> list[_Prim]:
     prims: list[_Prim] = []
     for ni, world in picked:
         node = doc["nodes"][ni]
+        said = _BREAKABLE.search(node.get("name", ""))
         ident = np.allclose(world, np.eye(4), rtol=0, atol=0)
         lin = world[:3, :3]
         nmat = None if ident else np.linalg.inv(lin).T
@@ -269,7 +277,7 @@ def _read_prims(doc: dict, binary: memoryview, picked) -> list[_Prim]:
                 else:
                     fmt[name] = (acc["componentType"], bool(acc.get("normalized")), raw.shape[1])
                 attrs[name] = raw
-            prims.append(_Prim(ni, p.get("material"), pos, attrs, fmt, idx))
+            prims.append(_Prim(ni, p.get("material"), pos, attrs, fmt, idx, said.group(1) if said else None))
     return prims
 
 
@@ -754,14 +762,16 @@ def add_lod_steps(
     picked = _eligible_nodes(doc, tuple(r.lower() for r in roles))
     prims = _read_prims(doc, binary, picked)
     n_tri = sum(len(p.tris) for p in prims)
-    if n_tri < min_triangles:
+    if n_tri < max(min_triangles, 1):
         stats["skipped"] = f"{n_tri} structure triangles, under {min_triangles}"
         if dst != src:
             dst.write_bytes(src.read_bytes())
         return stats
     say(f"lod steps: {len(picked)} structure nodes, {len(prims)} primitives, {n_tri:,} triangles")
 
-    # Groups: one output primitive per (material, attribute formats), in order of first appearance.
+    # Groups: (material, attribute formats, breakable object), in order of first appearance. A coarser shape's corner is
+    # one of its own group, so every triangle of every shape belongs to one object; the file gets one primitive per
+    # (material, attribute formats).
     sigs: dict = {}
     for p in prims:
         sigs.setdefault(p.sig, len(sigs))
@@ -846,10 +856,13 @@ def add_lod_steps(
         levels, ext_pos, ext_src = _simplify_levels(pos, faces, fgroup, uv_all, ratios, min_faces)
         ext_local = (ext_pos.astype(np.float64) - T.astype(np.float64)).astype(np.float32)
         shapes = [(faces, 0.0, fgroup)] + levels
+        # The cell's breakable objects, numbered from 1 (`extras.breakables`).
+        objects = list(dict.fromkeys(group_list[g][2] for g in g_ids if group_list[g][2] is not None))
+        number = {b: i + 1 for i, b in enumerate(objects)}
         mesh_ids = []
         n_base = len(pos)
         for li, (lf, _err, lg) in enumerate(shapes):
-            prims_out = []
+            out: dict[tuple, list] = {}
             for g in g_ids:
                 sel = lf[lg == g]
                 if len(sel) == 0:
@@ -864,7 +877,16 @@ def add_lod_steps(
                 p_local[~orig] = ext_local[used[~orig] - n_base]
                 g0, _ = g_vrange[g]
                 attr = {name: g_attr[g][name][_to_group(src_idx, g0, len(g_attr[g][name]))] for name in group_attr_names[g]}
-                prims_out.append(_prim_json(doc, binbuf, group_list[g], p_local, attr, inv))
+                if objects:
+                    attr["_BREAKABLE"] = np.full((len(used), 1), number.get(group_list[g][2], 0), np.uint32)
+                out.setdefault(group_list[g][:2], []).append((p_local, attr, inv))
+            prims_out = []
+            for (material, fmts), runs in out.items():
+                offs = np.cumsum([0] + [len(p) for p, _, _ in runs])
+                p_local = np.concatenate([p for p, _, _ in runs])
+                attr = {name: np.concatenate([a[name] for _, a, _ in runs]) for name in runs[0][1]}
+                inv = np.concatenate([f + offs[i] for i, (_, _, f) in enumerate(runs)])
+                prims_out.append(_prim_json(doc, binbuf, material, fmts, p_local, attr, inv))
             step_tris[li] += len(lf)
             doc["meshes"].append({"name": f"lod cell {c} step {li}", "primitives": prims_out})
             mesh_ids.append(len(doc["meshes"]) - 1)
@@ -891,6 +913,8 @@ def add_lod_steps(
         }
         if dists:
             node["extras"]["lodDistances"] = dists
+        if objects:
+            node["extras"]["breakables"] = objects
         doc["nodes"].append(node)
         if scene_roots is not None:
             scene_roots.append(len(doc["nodes"]) - 1)
@@ -936,9 +960,8 @@ def _to_group(src_idx: np.ndarray, g0: int, n: int) -> np.ndarray:
     return out
 
 
-def _prim_json(doc, binbuf, sig, p_local, attr, faces) -> dict:
-    material, fmts = sig
-    fmts = dict(fmts)
+def _prim_json(doc, binbuf, material, fmts, p_local, attr, faces) -> dict:
+    fmts = {**dict(fmts), "_BREAKABLE": (5125, False, 1)}
     att = {"POSITION": _accessor(doc, binbuf, p_local, target=34962, minmax=True)}
     for name, arr in attr.items():
         ct, normalized, _c = fmts[name]
