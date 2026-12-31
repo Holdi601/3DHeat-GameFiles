@@ -5,20 +5,24 @@ section below says which documentation page explains each feature.
 
 ## 1.8.1
 
-**On Windows, and you use this program on its own (without the 3DHeat app)? Please download this version once by hand.**
-Versions before this one close when they try to update themselves, and stay the old version.
+- **Maps can have several levels of detail.** The game converters that use this toolbox can now write maps that stay
+  smooth far away and exact close up.
+- **Unreal Engine 4 maps come out right.** Some models lost their texture placement, and some were given the wrong
+  material.
+- **Looking for new maps no longer slows the PC down.** Big game files are read again only when the game was
+  updated.
+- **Coming from 1.5.0 or older:** updating inside the old program does not work on Windows. Close it, click the file
+  that ends in `windows-x64.zip` under **Assets** on this page, unpack it into a new folder and start it from there.
+  Your settings stay. You do this only once: after that, updates install themselves. If you use the 3DHeat app, it
+  updates its tools for you.
 
-1. Close the program.
-2. Under **Assets** below, click the file that ends in `windows-x64.zip`.
-3. Unpack it into a new folder and start the program from there. Your settings stay; the old folder can go.
-
-You only do this once: from this version on, the program's own update works. Tools you installed in the 3DHeat app are
-updated by the app; there is nothing to do.
+### Details
 
 - Placed kinds: a tint a corner on a textured surface (`Surface.tints`); an image the level has is not written again;
   `Kind.extras` go to its nodes.
 - A check for new maps reads a game's item lists and hashes its big archives again only when the game or the tool changed,
   and no longer holds the PC up while it runs.
+- Everything since 1.5.0 is in this version too; the changes of 1.6.0 to 1.8.0 are listed in `CHANGELOG.md`.
 
 ## 1.8.0
 
